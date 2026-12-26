@@ -13,7 +13,7 @@ To learn what these AI models allow to detect, where they are weak, and which on
 
 ### Supported languages
 
-Python, TypeScript, TSX, JavaScript, Java, Kotlin, C, C++, C#, Go, Rust, PHP, Elixir, Ruby, Swift
+Python, TypeScript, TSX, JavaScript, Java, Kotlin, C, C++, C#, Dart, Go, Rust, PHP, Elixir, Ruby, Swift
 
 ## Problems it solves
 
@@ -134,9 +134,11 @@ embedding_dimensions: 256
 #### Local model
 
 ```yaml
-embedding_model: ollama/unclemusclez/jina-embeddings-v2-base-code
-embedding_dimensions: 768
+embedding_model: ollama/hf.co/jinaai/jina-code-embeddings-0.5b-GGUF:Q8_0
+embedding_dimensions: 256
 ```
+
+(Pull first with `ollama pull hf.co/jinaai/jina-code-embeddings-0.5b-GGUF:Q8_0`. Requires Ollama with native Matryoshka `dimensions` support, e.g. Ollama 0.24+.)
 
 ### Running
 

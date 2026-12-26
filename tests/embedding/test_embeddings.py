@@ -95,3 +95,45 @@ def test_vector_size_mismatch_raises():
     ):
         with pytest.raises(EmbeddingError):
             embed_units(units, _CONFIG)
+
+
+def test_response_count_mismatch_raises():
+    units = [
+        UnembeddedUnit(body_hash="h1", body="def foo(): pass"),
+        UnembeddedUnit(body_hash="h2", body="def bar(): pass"),
+    ]
+    with patch(
+        "litellm.embedding",
+        return_value=_mock_response([[1.0, 0.0, 0.0]]),
+    ):
+        with pytest.raises(EmbeddingError, match="returned 1 vectors for a batch of 2"):
+            embed_units(units, _CONFIG)
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [
+        [float("nan"), 0.0, 1.0],
+        [float("inf"), 0.0, 1.0],
+        [float("-inf"), 0.0, 1.0],
+        [True, 0.0, 1.0],
+    ],
+)
+def test_non_finite_or_non_numeric_values_raise(vector: list[float]):
+    units = [UnembeddedUnit(body_hash="h1", body="def foo(): pass")]
+    with patch(
+        "litellm.embedding",
+        return_value=_mock_response([vector]),
+    ):
+        with pytest.raises(EmbeddingError, match="non-finite"):
+            embed_units(units, _CONFIG)
+
+
+def test_zero_norm_vector_raises():
+    units = [UnembeddedUnit(body_hash="h1", body="def foo(): pass")]
+    with patch(
+        "litellm.embedding",
+        return_value=_mock_response([[0.0, 0.0, 0.0]]),
+    ):
+        with pytest.raises(EmbeddingError, match="zero-norm"):
+            embed_units(units, _CONFIG)
