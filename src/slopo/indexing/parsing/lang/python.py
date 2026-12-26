@@ -32,6 +32,11 @@ def _should_strip(node: Node) -> bool:
 
 
 def _collect_units(node: Node, source: bytes, units: list[CodeUnit]) -> None:
+    if node.type == "decorated_definition":
+        dataclass_unit = _dataclass_unit(node, source)
+        if dataclass_unit is not None:
+            units.append(dataclass_unit)
+            return
     if node.type == "function_definition":
         unit = _function_unit(node, source)
         if unit is not None:
@@ -44,6 +49,77 @@ def _collect_units(node: Node, source: bytes, units: list[CodeUnit]) -> None:
         units.append(_block_unit(context, start, body_nodes, source))
     for child in node.children:
         _collect_units(child, source, units)
+
+
+def _dataclass_unit(node: Node, source: bytes) -> CodeUnit | None:
+    definition = node.child_by_field_name("definition")
+    if definition is None or definition.type != "class_definition":
+        return None
+    decorators = [child for child in node.named_children if child.type == "decorator"]
+    if not any(_is_dataclass_decorator(decorator) for decorator in decorators):
+        return None
+    body_block = _field_block(definition, "body")
+    if body_block is None or not body_block.named_children:
+        return None
+    if not all(
+        _is_declarative_class_statement(child) for child in body_block.named_children
+    ):
+        return None
+    body = _normalize_indent(
+        source, body_block, source[body_block.start_byte : body_block.end_byte].decode()
+    )
+    context = _normalize_indent(
+        source, node, source[node.start_byte : body_block.start_byte].decode()
+    ).strip()
+    return CodeUnit(
+        body=body,
+        start_line=node.start_point[0] + 1,
+        end_line=definition.end_point[0] + 1,
+        body_node_count=_count_named_nodes(body_block),
+        body_hash=hash_body(body),
+        kind="function",
+        context=context,
+    )
+
+
+def _is_dataclass_decorator(decorator: Node) -> bool:
+    if len(decorator.named_children) != 1:
+        return False
+    target = decorator.named_children[0]
+    if target.type == "call":
+        function = target.child_by_field_name("function")
+        if function is None:
+            return False
+        target = function
+    if target.type == "identifier":
+        return target.text == b"dataclass"
+    if target.type != "attribute":
+        return False
+    owner = target.child_by_field_name("object")
+    name = target.child_by_field_name("attribute")
+    return (
+        owner is not None
+        and owner.type == "identifier"
+        and owner.text == b"dataclasses"
+        and name is not None
+        and name.type == "identifier"
+        and name.text == b"dataclass"
+    )
+
+
+def _is_declarative_class_statement(node: Node) -> bool:
+    if node.type == "pass_statement":
+        return True
+    if node.type != "expression_statement" or len(node.named_children) != 1:
+        return False
+    assignment = node.named_children[0]
+    target = assignment.child_by_field_name("left")
+    return (
+        assignment.type == "assignment"
+        and target is not None
+        and target.type == "identifier"
+        and assignment.child_by_field_name("type") is not None
+    )
 
 
 def _function_unit(node: Node, source: bytes) -> CodeUnit | None:

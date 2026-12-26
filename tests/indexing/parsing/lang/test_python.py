@@ -1,6 +1,9 @@
 from pathlib import Path
 from textwrap import dedent
 
+import pytest
+
+from slopo.indexing.parsing.base import hash_body
 from slopo.indexing.parsing.lang.python import parse
 
 from .conftest import unit_at_line
@@ -462,3 +465,129 @@ def test_replaces_invalid_utf8_bytes_and_extracts_surrounding_function():
     greet = unit_at_line(units, 1)
     assert greet.context == "def greet():"
     assert greet.body == 'return "a�b"'
+
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        "@dataclass",
+        "@dataclass()",
+        "@dataclass(frozen=True, slots=True)",
+        "@dataclasses.dataclass",
+        "@dataclasses.dataclass(slots=True)",
+    ],
+)
+def test_extracts_data_only_dataclass_decorator_forms(decorator: str):
+    source = (
+        f"{decorator}\nclass Bounds:\n    lower: int\n    upper: int = 99\n".encode()
+    )
+    units = parse(source)
+
+    assert len(units) == 1
+    unit = units[0]
+    assert unit.kind == "function"
+    assert unit.context == f"{decorator}\nclass Bounds:"
+    assert unit.body == "lower: int\nupper: int = 99"
+    assert (unit.start_line, unit.end_line) == (1, 4)
+    assert unit.body_node_count == 12
+    assert unit.body_hash == hash_body(unit.body)
+
+
+def test_identical_dataclass_fields_with_different_names_share_body_hash():
+    first = parse(
+        b"@dataclass\nclass Bounds:\n    lower: int\n    upper: int = 99\n"
+    )[0]
+    second = parse(
+        b"@dataclass(frozen=True)\nclass Range:\n    lower: int\n    upper: int = 99\n"
+    )[0]
+
+    assert first.context != second.context
+    assert first.body == second.body
+    assert first.body_hash == second.body_hash
+
+
+def test_dataclass_default_factory_lambda_does_not_emit_nested_lambda_unit():
+    source = b"""\
+@dataclass
+class Record:
+    values: list[int] = field(default_factory=lambda: build_values())
+"""
+    units = parse(source)
+
+    assert len(units) == 1
+    assert units[0].kind == "function"
+    assert units[0].context == "@dataclass\nclass Record:"
+    assert (
+        units[0].body
+        == "values: list[int] = field(default_factory=lambda: build_values())"
+    )
+
+
+def test_dataclass_with_method_emits_only_method_without_class_unit():
+    source = b"""\
+@dataclass
+class Settings:
+    enabled: bool
+
+    def toggle(self):
+        self.enabled = not self.enabled
+"""
+    units = parse(source)
+
+    assert len(units) == 1
+    assert units[0].context == "def toggle(self):"
+    assert units[0].body == "self.enabled = not self.enabled"
+
+
+def test_dataclass_with_pass_and_docstring():
+    source = b'''\
+@dataclass
+class Marker:
+    """Marker type."""
+    pass
+'''
+    units = parse(source)
+
+    assert len(units) == 1
+    assert units[0].context == "@dataclass\nclass Marker:"
+    assert units[0].body == "pass"
+    assert units[0].body_node_count == 2
+
+
+def test_dataclass_comments_and_docstrings_do_not_inflate_node_count_or_hash():
+    plain = parse(
+        b"@dataclass\nclass Bounds:\n    lower: int\n    upper: int = 99\n"
+    )[0]
+    commented = parse(
+        b'@dataclass  # Schema.\nclass Bounds:\n    """Doc."""\n'
+        b"    # Inline note.\n    lower: int  # Min.\n    upper: int = 99\n"
+    )[0]
+
+    assert plain.body_node_count == commented.body_node_count == 12
+    assert plain.body_hash == commented.body_hash
+
+
+@pytest.mark.parametrize("decorator", ["@dc", "@attrs.dataclass", "@dataclass.factory"])
+def test_does_not_extract_unsupported_dataclass_aliases(decorator: str):
+    source = f"{decorator}\nclass Settings:\n    enabled: bool\n".encode()
+    assert parse(source) == []
+
+
+def test_does_not_extract_undecorated_data_class():
+    assert parse(b"class Settings:\n    enabled: bool\n") == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "limit = 10",
+        'print("boot")',
+        "target.value: int = compute()",
+        "values[select_index()]: int = compute()",
+        "first, second: tuple[int, int] = compute()",
+    ],
+)
+def test_executable_or_non_field_statements_exclude_dataclass_unit(statement: str):
+    source = f"@dataclass\nclass Record:\n    value: int\n    {statement}\n".encode()
+    assert parse(source) == []
