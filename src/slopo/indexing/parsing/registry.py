@@ -3,6 +3,7 @@ from pathlib import Path
 from slopo.indexing.parsing.lang import (
     c,
     cpp,
+    dart,
     javascript,
     csharp,
     elixir,
@@ -25,6 +26,7 @@ _REGISTRY: dict[str, CodeParser] = {
     ".cpp": cpp.parse,
     ".cs": csharp.parse,
     ".cxx": cpp.parse,
+    ".dart": dart.parse,
     ".h": cpp.parse,
     ".hh": cpp.parse,
     ".hpp": cpp.parse,

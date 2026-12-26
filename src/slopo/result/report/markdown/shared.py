@@ -8,6 +8,7 @@ LANG_MAP = {
     ".cpp": "cpp",
     ".cs": "csharp",
     ".cxx": "cpp",
+    ".dart": "dart",
     ".h": "cpp",
     ".hh": "cpp",
     ".hpp": "cpp",
